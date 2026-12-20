@@ -3,11 +3,11 @@ package dev.xtpa.service;
 import dev.xtpa.data.WorldData;
 import dev.xtpa.gui.GuiController;
 import dev.xtpa.state.AdminSessions;
-import dev.xtpa.state.AdminSessions.PendingAdminSet;
 import dev.xtpa.state.Requests;
 import dev.xtpa.state.Requests.CoordRequest;
 import dev.xtpa.state.Requests.TpaRequest;
 import dev.xtpa.util.Keys;
+import dev.xtpa.util.ModConfig;
 import dev.xtpa.util.Msg;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.registries.Registries;
@@ -64,7 +64,16 @@ public final class Teleports {
         return player.serverLevel().dimension().location().toString();
     }
 
-    /** Уведомить всех админов (с введённым паролем) о запросе координат. */
+    /** Админ: активная сессия /password или постоянные права мод-админа (/xtpaop). */
+    public static boolean isAdmin(ServerPlayer player) {
+        return isAdmin(server(player), player.getName().getString());
+    }
+
+    public static boolean isAdmin(MinecraftServer server, String name) {
+        return AdminSessions.isAdmin(Keys.of(name)) || WorldData.get(server).isModOp(name);
+    }
+
+    /** Уведомить всех админов (сессия или мод-админ) о запросе координат. */
     private static int notifyAdmins(ServerPlayer requester) {
         String name = requester.getName().getString();
         CoordRequest req = Requests.getCoord(Keys.of(name));
@@ -75,7 +84,7 @@ public final class Teleports {
                 + " §7(" + Msg.dimLabel(req.dimension()) + ")";
         int notified = 0;
         for (ServerPlayer admin : server(requester).getPlayerList().getPlayers()) {
-            if (!AdminSessions.isAdmin(Keys.of(admin.getName().getString()))) {
+            if (!isAdmin(server(requester), admin.getName().getString())) {
                 continue;
             }
             Msg.sendWithButtons(admin, text,
@@ -274,55 +283,20 @@ public final class Teleports {
         return true;
     }
 
-    // ---------- Пароли ----------
+    // ---------- Пароль ----------
 
     /**
-     * /password <пароль>:
-     *  - верный пароль → админ-режим на сессию;
-     *  - если было отложено /admin set — оно подтверждается и применяется.
+     * /password <пароль> — верный общий пароль (config/xtpa.properties)
+     * включает админ-режим до выхода игрока или перезапуска сервера.
      */
     public static void enterPassword(ServerPlayer player, String password) {
-        WorldData data = WorldData.get(server(player));
         String name = player.getName().getString();
-        if (!password.equals(data.getPassword(name))) {
+        if (!password.equals(ModConfig.adminPassword())) {
             Msg.send(player, "§c❌ Неверный пароль");
             return;
         }
 
         AdminSessions.grant(Keys.of(name));
         Msg.send(player, "§a✅ Админ-режим включён. Доступно: /approve, /reject, /tpto, /requests, /menu");
-
-        PendingAdminSet pending = AdminSessions.takePending(Keys.of(name));
-        if (pending != null) {
-            data.setPassword(pending.targetDisplay(), pending.newPassword());
-            Msg.send(player, "§a🔐 Пароль игрока §f" + pending.targetDisplay()
-                    + " §aизменён на §f" + pending.newPassword());
-            ServerPlayer target = findOnline(server(player), pending.targetDisplay());
-            if (target != null && target != player) {
-                Msg.send(target, "§a🔐 Вам установили новый пароль: §f" + pending.newPassword()
-                        + " §7— войти: §f/password " + pending.newPassword());
-            }
-        }
-    }
-
-    /**
-     * /admin set <ник> <пароль> — может вызвать кто угодно,
-     * но действие применяется только после подтверждения /password.
-     */
-    public static void startAdminSet(ServerPlayer executor, String targetName, String newPassword) {
-        WorldData data = WorldData.get(server(executor));
-        String executorName = executor.getName().getString();
-        String currentPassword = data.getPassword(executorName);
-
-        AdminSessions.putPending(Keys.of(executorName), new PendingAdminSet(
-                Keys.of(targetName), targetName, newPassword,
-                System.currentTimeMillis() + AdminSessions.PENDING_TTL_MS));
-
-        Msg.send(executor, "§e🔐 Готово изменить пароль игрока §f" + targetName
-                + " §eна §f" + newPassword + "§e.");
-        Msg.sendWithButtons(executor,
-                "§eПодтверждение в течение 60 секунд — нажмите или введите свой пароль:",
-                Msg.button("Ввести /password", "/password " + currentPassword, ChatFormatting.GOLD));
-        Msg.send(executor, "§7(пароль по умолчанию у всех: §f" + WorldData.DEFAULT_PASSWORD + "§7)");
     }
 }

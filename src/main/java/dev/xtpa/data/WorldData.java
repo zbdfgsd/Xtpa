@@ -3,26 +3,29 @@ package dev.xtpa.data;
 import dev.xtpa.util.Keys;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.saveddata.SavedData;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
- * Данные мира (файл data/xtpa.dat): пароли игроков и точки домов.
+ * Данные мира (файл data/xtpa.dat): точки домов и права мод-админа
+ * (аналог /op, выдаются командой /xtpaop).
  * Ключи — нижний регистр ника (см. Keys).
  */
 public final class WorldData extends SavedData {
 
     public static final String FILE_ID = "xtpa";
-    /** Пароль по умолчанию у всех игроков. */
-    public static final String DEFAULT_PASSWORD = "z123";
 
     private static final Factory<WorldData> FACTORY = new Factory<>(WorldData::new, WorldData::load);
 
-    private final Map<String, String> passwords = new HashMap<>();
     private final Map<String, Home> homes = new HashMap<>();
+    private final Set<String> modOps = new java.util.HashSet<>();
 
     /** Точка дома. */
     public record Home(String dimension, double x, double y, double z, float yaw, float pitch) {
@@ -35,11 +38,6 @@ public final class WorldData extends SavedData {
     public static WorldData load(CompoundTag tag, HolderLookup.Provider registries) {
         WorldData data = new WorldData();
 
-        CompoundTag passwordsTag = tag.getCompound("passwords");
-        for (String key : passwordsTag.getAllKeys()) {
-            data.passwords.put(key, passwordsTag.getString(key));
-        }
-
         CompoundTag homesTag = tag.getCompound("homes");
         for (String key : homesTag.getAllKeys()) {
             CompoundTag homeTag = homesTag.getCompound(key);
@@ -51,15 +49,15 @@ public final class WorldData extends SavedData {
                     homeTag.getFloat("yaw"),
                     homeTag.getFloat("pitch")));
         }
+
+        for (Tag entry : tag.getList("modOps", Tag.TAG_STRING)) {
+            data.modOps.add(entry.getAsString());
+        }
         return data;
     }
 
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
-        CompoundTag passwordsTag = new CompoundTag();
-        passwords.forEach(passwordsTag::putString);
-        tag.put("passwords", passwordsTag);
-
         CompoundTag homesTag = new CompoundTag();
         homes.forEach((key, home) -> {
             CompoundTag homeTag = new CompoundTag();
@@ -72,22 +70,11 @@ public final class WorldData extends SavedData {
             homesTag.put(key, homeTag);
         });
         tag.put("homes", homesTag);
+
+        ListTag modOpsTag = new ListTag();
+        modOps.forEach(key -> modOpsTag.add(StringTag.valueOf(key)));
+        tag.put("modOps", modOpsTag);
         return tag;
-    }
-
-    // --- Пароли ---
-
-    public String getPassword(String playerName) {
-        return passwords.getOrDefault(Keys.of(playerName), DEFAULT_PASSWORD);
-    }
-
-    public boolean hasCustomPassword(String playerName) {
-        return passwords.containsKey(Keys.of(playerName));
-    }
-
-    public void setPassword(String playerName, String password) {
-        passwords.put(Keys.of(playerName), password);
-        setDirty();
     }
 
     // --- Дома ---
@@ -99,5 +86,34 @@ public final class WorldData extends SavedData {
     public void setHome(String playerName, Home home) {
         homes.put(Keys.of(playerName), home);
         setDirty();
+    }
+
+    // --- Мод-админы (аналог /op) ---
+
+    public boolean isModOp(String playerName) {
+        return modOps.contains(Keys.of(playerName));
+    }
+
+    /** Выдать постоянные права мод-админа. false — уже есть. */
+    public boolean addModOp(String playerName) {
+        boolean added = modOps.add(Keys.of(playerName));
+        if (added) {
+            setDirty();
+        }
+        return added;
+    }
+
+    /** Снять права мод-админа. false — прав не было. */
+    public boolean removeModOp(String playerName) {
+        boolean removed = modOps.remove(Keys.of(playerName));
+        if (removed) {
+            setDirty();
+        }
+        return removed;
+    }
+
+    /** Все ключи мод-админов (для подсказок). */
+    public Set<String> modOps() {
+        return Set.copyOf(modOps);
     }
 }

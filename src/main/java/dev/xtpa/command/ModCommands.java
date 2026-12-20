@@ -13,6 +13,7 @@ import dev.xtpa.service.Teleports;
 import dev.xtpa.state.AdminSessions;
 import dev.xtpa.state.Requests;
 import dev.xtpa.util.Keys;
+import dev.xtpa.util.ModConfig;
 import dev.xtpa.util.Msg;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -26,12 +27,15 @@ import java.util.TreeSet;
 /**
  * Регистрация всех команд мода.
  *
- * Для всех:
+ * Для всех (без пароля и подтверждений):
  *   /sethome, /home, /tpa <ник>, /tpaccept (таacept), /tpdeny,
- *   /tpreq <x> <y> <z>, /password <пароль>, /admin set <ник> <пароль>, /menu
+ *   /tpreq <x> <y> <z>, /password <пароль>, /menu
  *
- * Для админа (после /password):
+ * Для админа (сессия /password или право мод-админа):
  *   /approve <ник>, /reject <ник>, /tpto <ник> <x> <y> <z>, /requests
+ *
+ * Мод-админ (аналог /op, права хранятся в мире):
+ *   /xtpaop <ник> — выдать, /xtpadeop <ник> — снять
  */
 public final class ModCommands {
 
@@ -46,6 +50,7 @@ public final class ModCommands {
         registerTpa(dispatcher);
         registerCoords(dispatcher);
         registerPassword(dispatcher);
+        registerModOp(dispatcher);
         registerMenu(dispatcher);
     }
 
@@ -153,7 +158,7 @@ public final class ModCommands {
                                         }))))));
     }
 
-    // ---------- Пароль и /admin set ----------
+    // ---------- Пароль (общий, из config/xtpa.properties) ----------
 
     private static void registerPassword(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("password")
@@ -163,18 +168,56 @@ public final class ModCommands {
                     Teleports.enterPassword(player, pass);
                     return 1;
                 })));
+    }
 
-        dispatcher.register(Commands.literal("admin")
-                .then(Commands.literal("set")
-                        .then(playerArg("player")
-                                .then(Commands.argument("password", StringArgumentType.word())
-                                        .executes(ctx -> {
-                                            ServerPlayer player = ctx.getSource().getPlayerOrException();
-                                            String target = StringArgumentType.getString(ctx, "player");
-                                            String pass = StringArgumentType.getString(ctx, "password");
-                                            Teleports.startAdminSet(player, target, pass);
-                                            return 1;
-                                        })))));
+    // ---------- Мод-админ: аналог /op ----------
+
+    private static void registerModOp(CommandDispatcher<CommandSourceStack> dispatcher) {
+        dispatcher.register(Commands.literal("xtpaop")
+                .then(modTargetArg("player").executes(ctx -> {
+                    CommandSourceStack source = ctx.getSource();
+                    ServerPlayer admin = source.getPlayerOrException();
+                    if (!canGrant(source, admin)) {
+                        source.sendFailure(Component.literal(
+                                "Нужен админ-пароль (/password) или право op (уровень 2+)"));
+                        return 0;
+                    }
+                    String target = StringArgumentType.getString(ctx, "player");
+                    if (!WorldData.get(source.getServer()).addModOp(target)) {
+                        Msg.send(admin, "§e" + target + " — уже имеет права мод-админа");
+                        return 0;
+                    }
+                    Msg.send(admin, "§a✅ " + target + " — права мод-админа выданы (аналог /op, "
+                            + "права переживают перезапуск)");
+                    ServerPlayer online = Teleports.findOnline(source.getServer(), target);
+                    if (online != null) {
+                        Msg.send(online, "§aВам выданы права админа мода Xtpa");
+                    }
+                    return 1;
+                })));
+
+        dispatcher.register(Commands.literal("xtpadeop")
+                .then(modTargetArg("player").executes(ctx -> {
+                    CommandSourceStack source = ctx.getSource();
+                    ServerPlayer admin = source.getPlayerOrException();
+                    if (!canGrant(source, admin)) {
+                        source.sendFailure(Component.literal(
+                                "Нужен админ-пароль (/password) или право op (уровень 2+)"));
+                        return 0;
+                    }
+                    String target = StringArgumentType.getString(ctx, "player");
+                    if (!WorldData.get(source.getServer()).removeModOp(target)) {
+                        Msg.send(admin, "§e" + target + " — не имеет прав мод-админа");
+                        return 0;
+                    }
+                    Msg.send(admin, "§eПрава мод-админа сняты с §f" + target);
+                    return 1;
+                })));
+    }
+
+    /** Выдавать права может админ (сессия) или op уровня 2+. */
+    private static boolean canGrant(CommandSourceStack source, ServerPlayer player) {
+        return AdminSessions.isAdmin(Keys.of(player.getName().getString())) || source.hasPermission(2);
     }
 
     // ---------- Меню ----------
@@ -200,12 +243,12 @@ public final class ModCommands {
     // ---------- Общие помощники ----------
 
     private static boolean requireAdmin(CommandSourceStack source, ServerPlayer player) {
-        if (AdminSessions.isAdmin(Keys.of(player.getName().getString()))) {
+        if (Teleports.isAdmin(player)) {
             return true;
         }
         source.sendFailure(Component.literal(
-                "Нужен админ-пароль: /password " + WorldData.DEFAULT_PASSWORD
-                        + " (пароль по умолчанию; смена: /admin set <ник> <пароль>)"));
+                "Нужен админ-пароль: /password " + ModConfig.adminPassword()
+                        + " (пароль один для всех; меняется в config/xtpa.properties)"));
         return false;
     }
 
@@ -216,6 +259,19 @@ public final class ModCommands {
                     for (ServerPlayer p : ctx.getSource().getServer().getPlayerList().getPlayers()) {
                         names.add(p.getName().getString());
                     }
+                    return SharedSuggestionProvider.suggest(names, builder);
+                });
+    }
+
+    /** Подсказки для /xtpaop, /xtpadeop: онлайн-игроки + текущие мод-админы. */
+    private static RequiredArgumentBuilder<CommandSourceStack, String> modTargetArg(String name) {
+        return RequiredArgumentBuilder.<CommandSourceStack, String>argument(name, StringArgumentType.word())
+                .suggests((ctx, builder) -> {
+                    Set<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+                    for (ServerPlayer p : ctx.getSource().getServer().getPlayerList().getPlayers()) {
+                        names.add(p.getName().getString());
+                    }
+                    names.addAll(WorldData.get(ctx.getSource().getServer()).modOps());
                     return SharedSuggestionProvider.suggest(names, builder);
                 });
     }

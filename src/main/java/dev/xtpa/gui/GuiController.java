@@ -2,11 +2,11 @@ package dev.xtpa.gui;
 
 import dev.xtpa.data.WorldData;
 import dev.xtpa.service.Teleports;
-import dev.xtpa.state.AdminSessions;
 import dev.xtpa.state.Requests;
 import dev.xtpa.state.Requests.CoordRequest;
 import dev.xtpa.state.Requests.TpaRequest;
 import dev.xtpa.util.Keys;
+import dev.xtpa.util.ModConfig;
 import dev.xtpa.util.Msg;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -105,12 +105,12 @@ public final class GuiController {
 
         // Статус
         WorldData data = WorldData.get(Teleports.server(p));
-        boolean admin = AdminSessions.isAdmin(Keys.of(name));
+        boolean admin = Teleports.isAdmin(p);
         boolean homeSet = data.getHome(name) != null;
         c.setItem(4, Msg.head(name, p.getUUID(), "§b" + name,
                 "§7Статус: " + (admin ? "§aАдмин ✅" : "§fИгрок"),
                 "§7Дом: " + (homeSet ? "§aустановлен" : "§cне установлен"),
-                "§7Пароль: " + (data.hasCustomPassword(name) ? "§fизменён" : "§7по умолчанию (z123)"),
+                "§7Пароль: §fconfig/xtpa.properties",
                 "",
                 "§8Меню открывается: §f/menu"));
 
@@ -146,8 +146,8 @@ public final class GuiController {
         } else {
             c.setItem(16, Msg.item(Items.BARRIER, "§c🔒 Запросы закрыты",
                     "§7Нужен админ-пароль:",
-                    "§f/password z123",
-                    "§7(пароль по умолчанию)"));
+                    "§f/password " + ModConfig.adminPassword(),
+                    "§7(пароль один для всех)"));
         }
 
         c.setItem(49, Msg.item(Items.BARRIER, "§c✖ Закрыть"));
@@ -235,10 +235,10 @@ public final class GuiController {
             case 4 -> {
                 WorldData data = WorldData.get(Teleports.server(p));
                 String name = p.getName().getString();
-                boolean admin = AdminSessions.isAdmin(Keys.of(name));
+                boolean admin = Teleports.isAdmin(p);
                 Msg.send(p, "§7Статус: " + (admin ? "§aАдмин ✅" : "§fИгрок")
                         + " §8| §7Дом: " + (data.getHome(name) != null ? "§aда" : "§cнет")
-                        + " §8| §7Пароль: " + (data.hasCustomPassword(name) ? "§fизменён" : "§7z123"));
+                        + " §8| §7Пароль: §fconfig/xtpa.properties");
             }
             case 10 -> {
                 Teleports.home(p);
@@ -270,10 +270,10 @@ public final class GuiController {
                 }
             }
             case 16 -> {
-                if (AdminSessions.isAdmin(Keys.of(p.getName().getString()))) {
+                if (Teleports.isAdmin(p)) {
                     open(p, View.REQUESTS);
                 } else {
-                    Msg.send(p, "§cНужен админ-пароль: §f/password z123 §c(по умолчанию)");
+                    Msg.send(p, "§cНужен админ-пароль: §f/password " + ModConfig.adminPassword());
                 }
             }
             case 49 -> p.closeContainer();
@@ -303,8 +303,8 @@ public final class GuiController {
 
     private static void clickRequests(ButtonMenu menu, int slot, int button) {
         ServerPlayer p = menu.owner();
-        if (!AdminSessions.isAdmin(Keys.of(p.getName().getString()))) {
-            Msg.send(p, "§cАдмин-режим неактивен: /password z123");
+        if (!Teleports.isAdmin(p)) {
+            Msg.send(p, "§cАдмин-режим неактивен: /password " + ModConfig.adminPassword());
             p.closeContainer();
             return;
         }
