@@ -1,0 +1,28 @@
+# Конфигурация мода для NeoForge 1.21.1
+modLoader = "javafml"
+loaderVersion = "[1,)"
+license = "All Rights Reserved"
+
+[[mods]]
+modId = "xtpa"
+version = "1.0.0"
+displayName = "Xtpa"
+description = '''
+Мод для сервера: /sethome, /home, /tpa, /tpaccept, /tpreq и одобрение
+телепортов на координаты администратором. Есть меню с кнопками (/menu)
+и система паролей (/password, /admin set).
+'''
+
+[[dependencies.xtpa]]
+modId = "neoforge"
+type = "required"
+versionRange = "[21.1.268,)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.xtpa]]
+modId = "minecraft"
+type = "required"
+versionRange = "[1.21.1]"
+ordering = "NONE"
+side = "BOTH"

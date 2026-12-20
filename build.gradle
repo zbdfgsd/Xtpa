@@ -1,0 +1,64 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.151'
+    id 'idea'
+}
+
+version = mod_version
+group = mod_group_id
+
+repositories {
+    // Дополнительные репозитории, если понадобятся зависимости
+}
+
+base {
+    archivesName = mod_id
+}
+
+// Minecraft 1.21.1 использует Java 21
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+neoForge {
+    // Отключаем декомпиляцию/рекомпиляцию Minecraft: сборка не требует
+    // много памяти и работает даже на слабых машинах. Минус — в IDE не будет
+    // исходников Minecraft для отладки (уберите строку, если они нужны).
+    enable {
+        version = project.neo_version
+        disableRecompilation = true
+    }
+
+    parchment {
+        mappingsVersion = project.parchment_mappings_version
+        minecraftVersion = project.parchment_minecraft_version
+    }
+
+    // Конфигурации запуска: gradle runClient / gradle runServer
+    runs {
+        client {
+            client()
+        }
+
+        server {
+            server()
+            programArgument '--nogui'
+        }
+    }
+
+    // Привязка исходников к моду
+    mods {
+        "${mod_id}" {
+            sourceSet(sourceSets.main)
+        }
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8' // Кодировка UTF-8 для русских строк
+}
+
+idea {
+    module {
+        downloadSources = true
+        downloadJavadoc = true
+    }
+}
