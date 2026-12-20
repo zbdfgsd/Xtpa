@@ -190,11 +190,12 @@ public final class ModCommands {
                         Msg.send(admin, "§e" + target + " — уже имеет права мод-админа");
                         return 0;
                     }
-                    Msg.send(admin, "§a✅ " + target + " — права мод-админа выданы (аналог /op, "
-                            + "права переживают перезапуск)");
+                    Msg.send(admin, "§a✅ " + target + " — права мод-админа выданы (аналог /op): "
+                            + "переживают перезапуск + op-права ванильных команд (уровень 4)");
                     ServerPlayer online = Teleports.findOnline(source.getServer(), target);
                     if (online != null) {
-                        Msg.send(online, "§aВам выданы права админа мода Xtpa");
+                        Teleports.grantOpAccess(online);
+                        Msg.send(online, "§aВам выданы права админа мода Xtpa и op-права команд");
                     }
                     return 1;
                 })));
@@ -213,10 +214,17 @@ public final class ModCommands {
                         Msg.send(admin, "§e" + target + " — не имеет прав мод-админа");
                         return 0;
                     }
-                    Msg.send(admin, "§eПрава мод-админа сняты с §f" + target);
+                    ServerPlayer online = Teleports.findOnline(source.getServer(), target);
+                    if (online != null) {
+                        Teleports.revokeOpAccess(online);
+                        Msg.send(admin, "§eПрава мод-админа сняты с §f" + target + " §e(и op-права сняты)");
+                    } else {
+                        WorldData.get(source.getServer()).addPendingOpRevoke(target);
+                        Msg.send(admin, "§eПрава мод-админа сняты с §f" + target
+                                + " §e(op-права снимутся при его входе)");
+                    }
                     return 1;
-                })));
-    }
+                })));    }
 
     /** Выдавать права может админ (сессия) или op уровня 2+. */
     private static boolean canGrant(CommandSourceStack source, ServerPlayer player) {

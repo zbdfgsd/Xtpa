@@ -1,6 +1,7 @@
 package dev.xtpa.service;
 
 import dev.xtpa.data.WorldData;
+import com.mojang.authlib.GameProfile;
 import dev.xtpa.state.AdminSessions;
 import dev.xtpa.state.Requests;
 import dev.xtpa.state.Requests.CoordRequest;
@@ -16,6 +17,8 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.players.PlayerList;
+import net.minecraft.server.players.ServerOpListEntry;
 
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
@@ -278,11 +281,39 @@ public final class Teleports {
         return true;
     }
 
+    // ---------- Ванильные op-права: «как при читах», но без читов ----------
+
+    /**
+     * Выдать op-права уровня 4: работают ВСЕ ванильные команды
+     * (/gamemode, /time, /give, /tp, /summon...), даже когда читы в мире
+     * выключены (права берутся из ops.json, флаг читов их не проверяет).
+     * Запись помечается как выданная модом — при выходе забирается.
+     */
+    public static void grantOpAccess(ServerPlayer player) {
+        PlayerList list = server(player).getPlayerList();
+        GameProfile profile = player.getGameProfile();
+        if (list.isOp(profile)) {
+            return; // уже op (в т.ч. выдан кем-то другим) — не трогаем
+        }
+        list.getOps().add(new ServerOpListEntry(profile, 4, true));
+        list.sendPlayerPermissionLevel(player);
+        AdminSessions.markAutoOp(player.getUUID());
+    }
+
+    /** Снять op-права у онлайн-игрока (для /xtpadeop). */
+    public static void revokeOpAccess(ServerPlayer player) {
+        PlayerList list = server(player).getPlayerList();
+        AdminSessions.takeAutoOp(player.getUUID());
+        if (list.isOp(player.getGameProfile())) {
+            list.deop(player.getGameProfile());
+        }
+    }
+
     // ---------- Пароль ----------
 
     /**
      * /password <пароль> — верный общий пароль (config/xtpa.properties)
-     * включает админ-режим до выхода игрока или перезапуска сервера.
+     * включает админ-режим и op-права до выхода игрока.
      */
     public static void enterPassword(ServerPlayer player, String password) {
         String name = player.getName().getString();
@@ -292,6 +323,9 @@ public final class Teleports {
         }
 
         AdminSessions.grant(Keys.of(name));
-        Msg.send(player, "§a✅ Админ-режим включён. Доступно: /approve, /reject, /tpto, /requests, /xtpagm");
+        grantOpAccess(player);
+        Msg.send(player, "§a✅ Админ-режим включён. §fВанильные команды работают как при читах"
+                + " (§f/gamemode, /time, /give, /tp, /summon§a), плюс команды мода:"
+                + " §f/approve, /reject, /tpto, /requests, /xtpagm");
     }
 }

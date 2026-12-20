@@ -26,6 +26,8 @@ public final class WorldData extends SavedData {
 
     private final Map<String, Home> homes = new HashMap<>();
     private final Set<String> modOps = new java.util.HashSet<>();
+    /** Игроки, у которых нужно снять op при следующем входе (/xtpadeop в офлайне). */
+    private final Set<String> pendingOpRevokes = new java.util.HashSet<>();
 
     /** Точка дома. */
     public record Home(String dimension, double x, double y, double z, float yaw, float pitch) {
@@ -53,6 +55,9 @@ public final class WorldData extends SavedData {
         for (Tag entry : tag.getList("modOps", Tag.TAG_STRING)) {
             data.modOps.add(entry.getAsString());
         }
+        for (Tag entry : tag.getList("pendingOpRevokes", Tag.TAG_STRING)) {
+            data.pendingOpRevokes.add(entry.getAsString());
+        }
         return data;
     }
 
@@ -74,6 +79,10 @@ public final class WorldData extends SavedData {
         ListTag modOpsTag = new ListTag();
         modOps.forEach(key -> modOpsTag.add(StringTag.valueOf(key)));
         tag.put("modOps", modOpsTag);
+
+        ListTag revokesTag = new ListTag();
+        pendingOpRevokes.forEach(key -> revokesTag.add(StringTag.valueOf(key)));
+        tag.put("pendingOpRevokes", revokesTag);
         return tag;
     }
 
@@ -115,5 +124,23 @@ public final class WorldData extends SavedData {
     /** Все ключи мод-админов (для подсказок). */
     public Set<String> modOps() {
         return Set.copyOf(modOps);
+    }
+
+    // --- Отложенный снятие op ---
+
+    /** Запомнить: снять op игроку при следующем входе. */
+    public void addPendingOpRevoke(String playerName) {
+        if (pendingOpRevokes.add(Keys.of(playerName))) {
+            setDirty();
+        }
+    }
+
+    /** Забрать отметку о снятии op (true — была). */
+    public boolean takePendingOpRevoke(String playerName) {
+        boolean removed = pendingOpRevokes.remove(Keys.of(playerName));
+        if (removed) {
+            setDirty();
+        }
+        return removed;
     }
 }
