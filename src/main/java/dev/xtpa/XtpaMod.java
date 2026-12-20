@@ -5,6 +5,7 @@ import dev.xtpa.data.WorldData;
 import dev.xtpa.service.Teleports;
 import dev.xtpa.state.AdminSessions;
 import dev.xtpa.state.Requests;
+import dev.xtpa.util.AdminPermissionHandler;
 import dev.xtpa.util.Keys;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -14,7 +15,14 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
+import net.neoforged.neoforge.server.permission.PermissionAPI;
+import net.neoforged.neoforge.server.permission.handler.IPermissionHandler;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.lang.reflect.Field;
 
 /**
  * Главный класс мода Xtpa.
@@ -25,10 +33,13 @@ public final class XtpaMod {
 
     public static final String MOD_ID = "xtpa";
 
+    private static final Logger LOGGER = LoggerFactory.getLogger("Xtpa");
+
     public XtpaMod(IEventBus modBus, ModContainer container) {
         NeoForge.EVENT_BUS.addListener(XtpaMod::onRegisterCommands);
         NeoForge.EVENT_BUS.addListener(XtpaMod::onPlayerLogin);
         NeoForge.EVENT_BUS.addListener(XtpaMod::onPlayerLogout);
+        NeoForge.EVENT_BUS.addListener(XtpaMod::onServerStarted);
         NeoForge.EVENT_BUS.addListener(XtpaMod::onServerStopping);
     }
 
@@ -64,6 +75,28 @@ public final class XtpaMod {
             if (AdminSessions.takeAutoOp(player.getUUID()) && !WorldData.get(server).isModOp(name)) {
                 server.getPlayerList().deop(player.getGameProfile());
             }
+        }
+    }
+
+    /**
+     * Старт сервера: подменяем обработчик прав NeoForge на обёртку —
+     * админам Xtpa разрешены все Boolean-узлы PermissionAPI (функции модов).
+     */
+    private static void onServerStarted(ServerStartedEvent event) {
+        try {
+            PermissionAPI.initializePermissionAPI();
+            Field field = PermissionAPI.class.getDeclaredField("activeHandler");
+            field.setAccessible(true);
+            Object current = field.get(null);
+            if (current instanceof AdminPermissionHandler) {
+                return; // уже установлен (повторный старт мира)
+            }
+            if (current instanceof IPermissionHandler handler) {
+                field.set(null, new AdminPermissionHandler(handler));
+                LOGGER.info("Права NeoForge: админы Xtpa получают доступ ко всем Boolean-узлам PermissionAPI");
+            }
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            LOGGER.warn("Не удалось установить обработчик прав Xtpa — останется стандартный", e);
         }
     }
 
