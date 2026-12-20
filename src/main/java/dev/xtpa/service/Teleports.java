@@ -1,7 +1,6 @@
 package dev.xtpa.service;
 
 import dev.xtpa.data.WorldData;
-import dev.xtpa.gui.GuiController;
 import dev.xtpa.state.AdminSessions;
 import dev.xtpa.state.Requests;
 import dev.xtpa.state.Requests.CoordRequest;
@@ -211,8 +210,7 @@ public final class Teleports {
                 + " §7(" + Msg.dimLabel(dim) + ") §e— ждём одобрения админа");
         int notified = notifyAdmins(player);
         if (notified == 0) {
-            Msg.send(player, "§7Админов с паролем сейчас нет. Запрос сохранён — одобрить позже: §f/approve "
-                    + name + " §7или через §f/menu");
+            Msg.send(player, "§7Админов онлайн нет. Запрос сохранён — одобрить позже: §f/approve " + name);
         }
     }
 
@@ -228,7 +226,6 @@ public final class Teleports {
         if (requester == null) {
             Requests.removeCoord(key);
             Msg.send(admin, "§cИгрок не в сети — запрос удалён");
-            GuiController.refreshOpen(server(admin));
             return false;
         }
         Requests.removeCoord(key);
@@ -238,7 +235,6 @@ public final class Teleports {
             Msg.send(requester, "§a✅ Админ одобрил ваш телепорт: §f" + Msg.coords(request.x(), request.y(), request.z())
                     + " §7(" + Msg.dimLabel(request.dimension()) + ")");
         }
-        GuiController.refreshOpen(server(admin));
         return true;
     }
 
@@ -257,7 +253,6 @@ public final class Teleports {
             Msg.send(requester, "§cАдмин отклонил ваш запрос на телепорт ("
                     + Msg.coords(request.x(), request.y(), request.z()) + ")");
         }
-        GuiController.refreshOpen(server(admin));
         return true;
     }
 
@@ -297,6 +292,6 @@ public final class Teleports {
         }
 
         AdminSessions.grant(Keys.of(name));
-        Msg.send(player, "§a✅ Админ-режим включён. Доступно: /approve, /reject, /tpto, /requests, /menu");
+        Msg.send(player, "§a✅ Админ-режим включён. Доступно: /approve, /reject, /tpto, /requests, /xtpagm");
     }
 }

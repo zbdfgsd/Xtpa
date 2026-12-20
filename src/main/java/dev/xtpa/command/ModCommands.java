@@ -7,20 +7,21 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import dev.xtpa.data.WorldData;
-import dev.xtpa.gui.GuiController;
-import dev.xtpa.gui.GuiController.View;
 import dev.xtpa.service.Teleports;
 import dev.xtpa.state.AdminSessions;
 import dev.xtpa.state.Requests;
 import dev.xtpa.util.Keys;
 import dev.xtpa.util.ModConfig;
 import dev.xtpa.util.Msg;
+import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.GameType;
 
+import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -29,10 +30,11 @@ import java.util.TreeSet;
  *
  * Для всех (без пароля и подтверждений):
  *   /sethome, /home, /tpa <ник>, /tpaccept (таacept), /tpdeny,
- *   /tpreq <x> <y> <z>, /password <пароль>, /menu
+ *   /tpreq <x> <y> <z>, /password <пароль>
  *
  * Для админа (сессия /password или право мод-админа):
- *   /approve <ник>, /reject <ник>, /tpto <ник> <x> <y> <z>, /requests
+ *   /approve <ник>, /reject <ник>, /tpto <ник> <x> <y> <z>,
+ *   /requests (список в чате), /xtpagm [ник] (выживание ↔ креатив)
  *
  * Мод-админ (аналог /op, права хранятся в мире):
  *   /xtpaop <ник> — выдать, /xtpadeop <ник> — снять
@@ -51,7 +53,8 @@ public final class ModCommands {
         registerCoords(dispatcher);
         registerPassword(dispatcher);
         registerModOp(dispatcher);
-        registerMenu(dispatcher);
+        registerRequests(dispatcher);
+        registerGameMode(dispatcher);
     }
 
     // ---------- Дом ----------
@@ -220,24 +223,74 @@ public final class ModCommands {
         return AdminSessions.isAdmin(Keys.of(player.getName().getString())) || source.hasPermission(2);
     }
 
-    // ---------- Меню ----------
+    // ---------- Запросы (список в чате) ----------
 
-    private static void registerMenu(CommandDispatcher<CommandSourceStack> dispatcher) {
-        Command<CommandSourceStack> menuCmd = ctx -> {
-            GuiController.open(ctx.getSource().getPlayerOrException(), View.MAIN);
-            return 1;
-        };
-        dispatcher.register(Commands.literal("menu").executes(menuCmd));
-        dispatcher.register(Commands.literal("gui").executes(menuCmd));
-
+    private static void registerRequests(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("requests").executes(ctx -> {
-            ServerPlayer player = ctx.getSource().getPlayerOrException();
-            if (!requireAdmin(ctx.getSource(), player)) {
+            CommandSourceStack source = ctx.getSource();
+            ServerPlayer player = source.getPlayerOrException();
+            if (!requireAdmin(source, player)) {
                 return 0;
             }
-            GuiController.open(player, View.REQUESTS);
-            return 1;
+            List<Requests.CoordRequest> list = Requests.allCoords();
+            if (list.isEmpty()) {
+                Msg.send(player, "§7Запросов на координаты нет");
+                return 1;
+            }
+            Msg.send(player, "§eЗапросов: §f" + list.size());
+            for (Requests.CoordRequest r : list) {
+                Msg.sendWithButtons(player,
+                        "§b" + r.requesterDisplay() + " §7→ §f" + Msg.coords(r.x(), r.y(), r.z())
+                                + " §7(" + Msg.dimLabel(r.dimension()) + ", " + r.time() + ")",
+                        Msg.button("✅ Одобрить", "/approve " + r.requesterDisplay(), ChatFormatting.GREEN),
+                        Msg.button("❌ Отклонить", "/reject " + r.requesterDisplay(), ChatFormatting.RED));
+            }
+            return list.size();
         }));
+    }
+
+    // ---------- Режим игры: выживание ↔ креатив (работает и с выключенными читами) ----------
+
+    private static void registerGameMode(CommandDispatcher<CommandSourceStack> dispatcher) {
+        dispatcher.register(Commands.literal("xtpagm")
+                .executes(ctx -> {
+                    CommandSourceStack source = ctx.getSource();
+                    ServerPlayer admin = source.getPlayerOrException();
+                    if (!requireAdmin(source, admin)) {
+                        return 0;
+                    }
+                    return toggleGameMode(admin, admin) ? 1 : 0;
+                })
+                .then(playerArg("player").executes(ctx -> {
+                    CommandSourceStack source = ctx.getSource();
+                    ServerPlayer admin = source.getPlayerOrException();
+                    if (!requireAdmin(source, admin)) {
+                        return 0;
+                    }
+                    String name = StringArgumentType.getString(ctx, "player");
+                    ServerPlayer target = Teleports.findOnline(source.getServer(), name);
+                    if (target == null) {
+                        Msg.send(admin, "§cИгрок не в сети: " + name);
+                        return 0;
+                    }
+                    return toggleGameMode(admin, target) ? 1 : 0;
+                })));
+    }
+
+    /** Переключить цель между выживанием и креативом. */
+    private static boolean toggleGameMode(ServerPlayer actor, ServerPlayer target) {
+        GameType current = target.gameMode.getGameModeForPlayer();
+        GameType next = current == GameType.CREATIVE ? GameType.SURVIVAL : GameType.CREATIVE;
+        if (!target.setGameMode(next)) {
+            Msg.send(actor, "§cНе удалось сменить режим игры");
+            return false;
+        }
+        String label = next == GameType.CREATIVE ? "креатив" : "выживание";
+        Msg.send(actor, "§aРежим §f" + target.getName().getString() + " §a→ §f" + label);
+        if (target != actor) {
+            Msg.send(target, "§aВаш режим игры: §f" + label);
+        }
+        return true;
     }
 
     // ---------- Общие помощники ----------
